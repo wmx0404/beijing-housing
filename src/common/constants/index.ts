@@ -1,0 +1,1 @@
+export const commonBlue = '#3e50ca'

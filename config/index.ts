@@ -18,7 +18,7 @@ export default defineConfig<'webpack5'>(async (merge, { command, mode }) => {
     sourceRoot: 'src',
     outputRoot: 'dist',
     plugins: [
-      "@tarojs/plugin-generator"
+      '@tarojs/plugin-generator',  // 保留原有的
     ],
     defineConstants: {
     },
@@ -80,7 +80,8 @@ export default defineConfig<'webpack5'>(async (merge, { command, mode }) => {
       },
       webpackChain(chain) {
         chain.resolve.plugin('tsconfig-paths').use(TsconfigPathsPlugin)
-      }
+      },
+       esnextModules: ['taro-ui'],
     },
     rn: {
       appName: 'taroDemo',
