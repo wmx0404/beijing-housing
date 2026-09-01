@@ -1,5 +1,8 @@
 import { TargetTwo } from "@icon-park/react";
+import { rejects } from "assert";
+import { exec } from "child_process";
 import { type } from "os";
+import { resolve } from "path";
 import { act, createContext, useCallback, useContext, useReducer, useRef, useState } from "react";
 
 const productList = [
@@ -746,59 +749,48 @@ const REJECTED = 'REJECTED';
 const resolvePromise = (promise2, x, resolve, reject) => {
     // 同一个引用 例如let promise2 然后 return promise2 就会报错
     if (promise2 === x) {
-        return reject(new TypeError('TypeError'))
+        return reject(new TypeError('TypeError'));
     }
 
     // 判断是否被调用过，用于处理在then中resolve()和reject()都出现的情况
-    let called = false
-    
-    
+    let called = false;
+
     // null的typeof也是object
     // 通过这个判断，可以判断x可能为promise，对象，方法
     if ((typeof x === 'object' && x !== null) || typeof x === 'function') {
-       try {
-         // 用then去判断x是不是proimise，因为promise下面有then方法
-         let then = x.then
+        try {
+            // 用then去判断x是不是proimise，因为promise下面有then方法，但是then有可能会throw error 所以需要trycatch包一下
+            let then = x.then;
 
-         // 这就是一个promise
-           if (typeof then === 'function') {
-            //  把this指向改为x，指向这个新Promise实例
-               then.call(x, (y) => {
-                if (called) {
-                  return
-                }
-                called = true
-                   
-                resolvePromise(promise2, y, resolve, reject)
-                   
-                   
-               }, (r) => {
-                if (called) {
-                    return
-                }
-                   
-                called = true
-                   
-                reject(r)
-             })
-         } else { // 不是promise
-             resolve(x)
-         }
-       } catch (error) {
-        if (called) {
-            return
+            // 这就是一个promise
+            if (typeof then === 'function') {
+                //  把this指向改为x，指向这个新Promise实例
+                then.call(x, (y) => {
+                    if (called) return;
+                    called = true;
+                    resolvePromise(promise2, y, resolve, reject);
+                }, (r) => {
+                    if (called) return;
+                    called = true;
+                    reject(r);
+
+                });
+
+            } else { // 不是promise
+                resolve(x);
+            }
+
+        } catch (error) {
+            if (called) return;
+            called = true;
+            reject(error);
         }
-           
-        called = true
-           
-        reject(error)
-       }
+
     } else { // x是普通值
-        resolve(x)
+        resolve(x);
     }
 
-
-}
+};
 
 class MyPromise {
     constructor(executor) {
@@ -831,142 +823,76 @@ class MyPromise {
 
         try {
             executor(resolve, reject);
-        } catch (e) {
-            reject(e);
+        } catch (error) {
+            reject(error);
         }
-
     }
 
     // x 可能为promise 也可能为普通值
     then(onFulfilled, onRejected) {
 
         // 为了处理一直.then().then().then().then()这种穿透情况，因为then中没有参数，所以需要给onFulfilled和onRejected一个默认值
-        onFulfilled = typeof onFulfilled === 'function' ? onFulfilled : (value) => value
-        onRejected = typeof onRejected === 'function' ? onRejected : (reason) => { throw reason; }
-
-        
+        onFulfilled = typeof onFulfilled === 'function' ? onFulfilled : (value) => value;
+        onRejected = typeof onRejected === 'function' ? onRejected : (reason) => { throw reason; };
 
         let promise2 = new MyPromise((resolve, reject) => {
 
             if (this.status === FULFILLED) {
-               setTimeout(() => {
-                try {
-                    let x = onFulfilled(this.value);
-                    resolvePromise(promise2, x, resolve, reject)
-                    
-                } catch (error) {
-                    reject(error)
-                }
-               }, 0);
+                setTimeout(() => {
+                    try {
+                        let x = onFulfilled(this.value);
+                        resolvePromise(promise2, x, resolve, reject);
+
+                    } catch (error) {
+                        reject(error);
+                    }
+                }, 0);
             }
 
             if (this.status === REJECTED) {
                 setTimeout(() => {
                     try {
-                     let x = onRejected(this.reason);
-                     resolvePromise(promise2, x, resolve, reject)
-
+                        let x = onRejected(this.reason);
+                        resolvePromise(promise2, x, resolve, reject);
                     } catch (error) {
-                        reject(error)
-                    }  
+                        reject(error);
+                    }
                 }, 0);
-                
             }
-
 
             // 为了解决promise中的异步行为，例如setTimeout
             if (this.status === PENDING) {
-                // 订阅
                 this.onFulfilledCallback.push(() => {
-                    try {
-                        let x = onFulfilled(this.value);
-                    } catch (error) {
-                        reject(error)
-                    }
+                    setTimeout(() => {
+                        try {
+                            let x = onFulfilled(this.value);
+                            resolvePromise(promise2, x, resolve, reject);
+                        } catch (error) {
+                            reject(error);
+                        }
+                    }, 0);
                 });
 
                 this.onRejectedCallback.push(() => {
-                    try {
-                        let x = onRejected(this.reason);
-                    } catch (error) {
-                        reject(error)
-                    }
+                    setTimeout(() => {
+                        try {
+                            let x = onRejected(this.reason);
+                            resolvePromise(promise2, x, resolve, reject);
+                        } catch (error) {
+                            reject(error);
+                        }
+                    }, 0);
                 });
             }
-        })
-        return promise2
+
+        });
+
+        return promise2;
     }
+
     // catch本身就是then的语法糖
     catch(errorCallback) {
-        return this.then(null, errorCallback)
+        return this.then(null, errorCallback);
     }
 }
-
-
-
-
-// let promise = new Promise((resolve, reject) => {
-//     resolve('first resovle');
-// });
-
-// 普通值
-// promise.then((value) => {
-//     return value;
-// }).then((value) => [
-//     console.log(value) // first resovle
-// ]);
-
-// promise.then((value) => {
-//     return value; // 普通值
-// }).then((value) => {
-//     return new Promise((resolve, reject) => {
-//         setTimeout(() => {
-//             // resolve(value);
-//             reject('ERROR');
-//         }, 2000);
-//     });
-// }).then((value) => {
-//     // console.log(value); // first resovle
-// }, (reason) => {
-//     console.log(reason); // ERROR
-
-//     // 默认return一个undefined
-// })
-//     // then走了失败的回调函数后，再走then
-//     .then((value) => {
-//         console.log(value); // undefined
-
-//         // then中throw一个error
-//         throw new Error('NEWERROR');
-//     }).then((value) => {
-//         console.log(value); // 不走这里
-//     },
-//         // (reason) => {
-//         // console.log(reason); // NEWERROR
-//         // }
-
-//         // 用catch捕获异常
-//     ).catch((err) => {
-//         console.log(err); // NEWERROR
-//     }).then((value) => {
-//         console.log(value); // NEWERROR
-//     });
-
-
-// let promise2 = promise.then((value) => {
-//     //  return 第一次返回的新Promise的结果
-// }).then((value) => {
-//      //  return 第二次返回的新Promise的结果
-// })
- 
-// let promise2 = promise.then((value) => {
-//     //  return 第一次返回的新Promise的结果
-// })
-
-// // 此处的promise是第一次then返回的新Promise结果
-// promise2.then((value) => {
-    
-// })
-
-
 
